@@ -1,0 +1,47 @@
+# Template: lint + tests. Copy to <repo>/.github/workflows/ci.yml.
+# Branch protection (repo-protect) requires the status check named "ci" (the job name below).
+# Python repos: ruff + pytest. Node repos (package.json): npm ci, npm run lint, npm test (if defined).
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Detect stack
+        id: detect
+        run: |
+          if [ -n "$(git ls-files '*.py' pyproject.toml 'requirements*.txt')" ]; then echo "python=true" >> "$GITHUB_OUTPUT"; fi
+          if [ -f package.json ]; then echo "node=true" >> "$GITHUB_OUTPUT"; fi
+        shell: bash
+      # ---- Python
+      - if: steps.detect.outputs.python == 'true'
+        uses: actions/setup-python@v7
+        with: { python-version: "3.13" }
+      - if: steps.detect.outputs.python == 'true'
+        name: Python lint + tests
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          if [ -f pyproject.toml ]; then pip install -e ".[dev]" 2>/dev/null || pip install -e . 2>/dev/null || true; fi
+          pip install ruff pytest
+          ruff check .
+          if [ -n "$(git ls-files 'test_*.py' '*_test.py' '*/test_*.py' '*/*_test.py')" ]; then pytest -q; else echo "no tests found"; fi
+        shell: bash
+      # ---- Node
+      - if: steps.detect.outputs.node == 'true'
+        uses: actions/setup-node@v7
+        with: { node-version: lts/* }
+      - if: steps.detect.outputs.node == 'true'
+        name: Node lint + tests
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npm run lint --if-present
+          npm test --if-present
+        shell: bash
